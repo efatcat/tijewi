@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#090b14" />
+    <link rel="icon" href="data:," />
     <title>Тихий ритм — клавиши A / D</title>
     <style>
       :root {
@@ -44,6 +45,36 @@
       }
 
       .topbar { margin-bottom: 20px; }
+      .top-actions { display: flex; align-items: center; gap: 8px; }
+      .secondary {
+        padding: 9px 12px;
+        border: 1px solid #ffffff20;
+        border-radius: 9px;
+        color: #d7d8e9;
+        background: #ffffff0a;
+        font-size: 11px;
+        font-weight: 750;
+        cursor: pointer;
+      }
+      .secondary:hover { background: #ffffff14; }
+      .editor {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 12px;
+        align-items: center;
+        margin: -7px 0 14px;
+        padding: 13px;
+        border: 1px solid #ffffff16;
+        border-radius: 13px;
+        background: #141626d9;
+      }
+      .editor[hidden] { display: none; }
+      .editor-info { min-width: 0; color: #a9abc2; font-size: 11px; }
+      .editor-info strong { display: block; overflow: hidden; margin-bottom: 4px; color: #f5f6ff; text-overflow: ellipsis; white-space: nowrap; }
+      .editor-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
+      .editor-controls .secondary { padding: 8px 10px; }
+      .editor-controls audio { width: min(250px, 60vw); height: 34px; }
+      .editor-status { grid-column: 1 / -1; color: #8f91a9; font-size: 10px; }
 
       .brand {
         display: flex;
@@ -213,6 +244,10 @@
         .shell { padding-top: 18px; }
         .brand { font-size: 12px; }
         .topbar .eyebrow { font-size: 9px; }
+        .top-actions { gap: 5px; }
+        .top-actions .secondary { padding: 8px; font-size: 9px; }
+        .editor { grid-template-columns: 1fr; }
+        .editor-controls { justify-content: flex-start; }
         .stats { gap: 7px; }
         .stat { padding: 9px 10px; }
         .stat-label { font-size: 8px; }
@@ -227,8 +262,29 @@
     <main class="shell">
       <header class="topbar">
         <div class="brand"><span class="brand-mark">♪</span> Тихий ритм</div>
-        <div class="eyebrow">две клавиши · один ритм</div>
+        <div class="top-actions">
+          <div class="eyebrow">две клавиши · один ритм</div>
+          <button class="secondary" id="upload-button" type="button">Загрузить MP3</button>
+          <button class="secondary" id="editor-toggle" type="button">Редактор</button>
+          <input id="audio-file" type="file" accept="audio/mpeg,audio/mp3,.mp3" hidden />
+        </div>
       </header>
+
+      <section class="editor" id="editor" hidden aria-label="Редактор уровня">
+        <div class="editor-info">
+          <strong id="track-name">Сначала загрузите MP3</strong>
+          <span>Запустите или перемотайте аудио, затем добавляйте ноты на текущий момент.</span>
+        </div>
+        <div class="editor-controls">
+          <audio id="audio-preview" controls preload="metadata"></audio>
+          <button class="secondary" id="add-left" type="button">＋ Нота A</button>
+          <button class="secondary" id="add-right" type="button">＋ Нота D</button>
+          <button class="secondary" id="undo-note" type="button">Отменить</button>
+          <button class="secondary" id="clear-level" type="button">Очистить</button>
+          <button class="secondary" id="save-level" type="button">Сохранить уровень</button>
+        </div>
+        <div class="editor-status" id="editor-status" role="status">Уровень сохраняется в этом браузере.</div>
+      </section>
 
       <section class="stats" aria-label="Статистика игры">
         <div class="stat"><div class="stat-label">Счёт</div><div class="stat-value" id="score">000000</div></div>
@@ -279,7 +335,15 @@
         const cardSubtitle = document.querySelector("#card-subtitle");
         const instructions = document.querySelector("#instructions");
         const laneKeys = [document.querySelector("#key-a"), document.querySelector("#key-d")];
-        const duration = 45;
+        const uploadButton = document.querySelector("#upload-button");
+        const audioFile = document.querySelector("#audio-file");
+        const editor = document.querySelector("#editor");
+        const editorToggle = document.querySelector("#editor-toggle");
+        const audioPreview = document.querySelector("#audio-preview");
+        const trackName = document.querySelector("#track-name");
+        const editorStatus = document.querySelector("#editor-status");
+        let duration = 45;
+        let trackObjectUrl = "";
         const speed = 310;
         const hitWindow = 0.19;
         let width = 0;
@@ -496,6 +560,7 @@
 
         function finish() {
           state = "finished";
+          audioPreview.pause();
           cardTitle.textContent = "Отличный ритм!";
           cardSubtitle.textContent = `Ты набрал ${score.toLocaleString("ru-RU")} очков и собрал комбо ×${bestCombo}.`;
           instructions.style.display = "none";
@@ -509,7 +574,8 @@
           if (state !== "playing") return;
           const delta = lastFrame ? Math.min((timestamp - lastFrame) / 1000, 0.05) : 0;
           lastFrame = timestamp;
-          elapsed += delta;
+          if (audioPreview.src && !audioPreview.paused) elapsed = audioPreview.currentTime;
+          else elapsed += delta;
           for (const note of chart) {
             if (!note.judged && elapsed > note.time + hitWindow) {
               note.judged = true;
@@ -523,7 +589,7 @@
           feedback.forEach((item) => item.age += delta);
           particles = particles.filter((p) => p.age < 0.45);
           particles.forEach((p) => p.age += delta);
-          progressLabel.textContent = `${formatTime(elapsed)} / 00:45`;
+          progressLabel.textContent = `${formatTime(elapsed)} / ${formatTime(duration)}`;
           draw();
           if (elapsed >= duration && chart.every((note) => note.judged)) {
             finish();
@@ -543,6 +609,7 @@
         }
 
         function start() {
+          if (editor.hidden === false) editor.hidden = true;
           chart.forEach((note) => { note.judged = false; });
           elapsed = 0;
           score = 0;
@@ -554,12 +621,117 @@
           particles = [];
           state = "playing";
           lastFrame = 0;
+          if (audioPreview.src) {
+            audioPreview.currentTime = 0;
+            audioPreview.play().catch(() => {
+              editorStatus.textContent = "Не удалось запустить аудио. Проверьте формат файла и нажмите «Начать игру» ещё раз.";
+              editor.hidden = false;
+            });
+          }
           instructions.style.display = "";
           updateStats();
-          progressLabel.textContent = "00:00 / 00:45";
+          progressLabel.textContent = `00:00 / ${formatTime(duration)}`;
           overlay.classList.add("hidden");
           requestAnimationFrame(frame);
         }
+
+        function setEditorStatus(message) {
+          editorStatus.textContent = message;
+        }
+
+        function saveLevel() {
+          if (!audioPreview.src) {
+            setEditorStatus("Загрузите MP3, чтобы привязать к нему уровень.");
+            return;
+          }
+          const level = chart.map(({ time, lane }) => ({ time, lane }));
+          try {
+            localStorage.setItem("tihiy-ritm-level", JSON.stringify({ trackName: trackName.textContent, notes: level }));
+            setEditorStatus(`Уровень «${trackName.textContent}» сохранён: ${level.length} нот.`);
+          } catch {
+            setEditorStatus("Не удалось сохранить уровень в браузере. Освободите место в хранилище и повторите.");
+          }
+        }
+
+        function addNote(lane) {
+          if (!audioPreview.src) {
+            setEditorStatus("Сначала загрузите MP3.");
+            return;
+          }
+          const time = Math.max(0, audioPreview.currentTime);
+          chart.push({ time, lane, judged: false });
+          chart.sort((a, b) => a.time - b.time);
+          elapsed = time;
+          draw();
+          setEditorStatus(`Добавлена нота ${lane === 0 ? "A" : "D"} на ${time.toFixed(2)} с. Не забудьте сохранить уровень.`);
+        }
+
+        function loadLevelForTrack(name) {
+          try {
+            const saved = JSON.parse(localStorage.getItem("tihiy-ritm-level") || "null");
+            if (saved?.trackName === name && Array.isArray(saved.notes)) {
+              chart.splice(0, chart.length, ...saved.notes
+                .filter((note) => Number.isFinite(note.time) && (note.lane === 0 || note.lane === 1))
+                .map((note) => ({ time: note.time, lane: note.lane, judged: false })));
+              setEditorStatus(`Загружен сохранённый уровень: ${chart.length} нот.`);
+              return;
+            }
+          } catch {
+            setEditorStatus("Не удалось прочитать сохранённый уровень; начат новый.");
+          }
+          chart.length = 0;
+          setEditorStatus("Новый уровень. Воспроизведите аудио и добавляйте ноты кнопками A / D.");
+        }
+
+        uploadButton.addEventListener("click", () => audioFile.click());
+        audioFile.addEventListener("change", () => {
+          const file = audioFile.files?.[0];
+          if (!file) return;
+          audioPreview.pause();
+          if (trackObjectUrl) URL.revokeObjectURL(trackObjectUrl);
+          trackObjectUrl = URL.createObjectURL(file);
+          audioPreview.src = trackObjectUrl;
+          trackName.textContent = file.name;
+          editor.hidden = false;
+          state = "ready";
+          overlay.classList.remove("hidden");
+          loadLevelForTrack(file.name);
+        });
+        audioPreview.addEventListener("loadedmetadata", () => {
+          if (Number.isFinite(audioPreview.duration) && audioPreview.duration > 0) duration = audioPreview.duration;
+          progressLabel.textContent = `00:00 / ${formatTime(duration)}`;
+          draw();
+        });
+        audioPreview.addEventListener("timeupdate", () => {
+          if (state !== "playing") {
+            elapsed = audioPreview.currentTime;
+            draw();
+          }
+        });
+        editorToggle.addEventListener("click", () => {
+          if (state === "playing") {
+            audioPreview.pause();
+            state = "ready";
+            overlay.classList.remove("hidden");
+          }
+          editor.hidden = !editor.hidden;
+          if (!editor.hidden) chart.forEach((note) => { note.judged = false; });
+          draw();
+        });
+        document.querySelector("#add-left").addEventListener("click", () => addNote(0));
+        document.querySelector("#add-right").addEventListener("click", () => addNote(1));
+        document.querySelector("#undo-note").addEventListener("click", () => {
+          if (!chart.length) return setEditorStatus("В уровне пока нет нот.");
+          chart.pop();
+          draw();
+          setEditorStatus("Последняя нота удалена. Сохраните изменения.");
+        });
+        document.querySelector("#clear-level").addEventListener("click", () => {
+          chart.length = 0;
+          draw();
+          setEditorStatus("Уровень очищен. Добавьте ноты и сохраните его.");
+        });
+        document.querySelector("#save-level").addEventListener("click", saveLevel);
 
         window.addEventListener("keydown", (event) => {
           if (event.repeat) return;
